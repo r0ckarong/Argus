@@ -72,10 +72,14 @@ type AccountUpdateRequest struct {
 // PreferencesUpdateRequest is the body of PUT /api/v1/auth/me/preferences: the
 // signed-in user's dashboard preferences. An omitted field inherits the
 // built-in default; an empty list is an explicit "none", e.g. hide nothing.
+// Column order must contain at least one ID and is stored as supplied; hidden
+// columns are canonicalised.
 type PreferencesUpdateRequest struct {
-	Hide       []string `json:"hide,omitzero"`
-	View       string   `json:"view,omitzero"`
-	Timestamps []string `json:"timestamps,omitzero"`
+	Hide          []string `json:"hide,omitzero"`
+	View          string   `json:"view,omitzero"`
+	Timestamps    []string `json:"timestamps,omitzero"`
+	ColumnsOrder  []string `json:"columns_order,omitzero"`
+	ColumnsHidden []string `json:"columns_hidden,omitzero"`
 }
 
 // UserCreateRequest is the body of POST /api/v1/users.

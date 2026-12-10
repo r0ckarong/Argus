@@ -63,7 +63,9 @@ func TestAPI_AuthMePreferences__roundTrip(t *testing.T) {
 		test.TrimJSON(`{
 			"hide":       ["inactive", "up_to_date"],
 			"view":       "table",
-			"timestamps": ["found"]
+			"timestamps": ["found"],
+			"columns_order": ["actions", "id", "icon"],
+			"columns_hidden": ["icon", "state"]
 		}`),
 		cookie,
 	)
@@ -98,6 +100,18 @@ func TestAPI_AuthMePreferences__roundTrip(t *testing.T) {
 			"save user preferences: AuthMe.Preferences.View mismatch\ngot:  %q\nwant: %q",
 			got, want,
 		)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, me.Preferences.ColumnsOrder, []string{"actions", "id", "icon"},
+		"AuthMe.Preferences.ColumnsOrder",
+	); testErr != nil {
+		t.Errorf("save user preferences: %v", testErr)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, me.Preferences.ColumnsHidden, []string{"icon", "state"},
+		"AuthMe.Preferences.ColumnsHidden",
+	); testErr != nil {
+		t.Errorf("save user preferences: %v", testErr)
 	}
 
 	req = authedRequest(http.MethodGet, "/api/v1/auth/me", "", cookie)
@@ -148,7 +162,9 @@ func TestAPI_AuthMePreferencesUpdate(t *testing.T) {
 			body: test.TrimJSON(`{
 				"hide":["skipped"],
 				"view":"grid",
-				"timestamps":["deployed","queried"]
+				"timestamps":["deployed","queried"],
+				"columns_order":["id","icon"],
+				"columns_hidden":["icon"]
 			}`),
 			wantStatus: http.StatusOK,
 		},
@@ -183,6 +199,12 @@ func TestAPI_AuthMePreferencesUpdate(t *testing.T) {
 			body:        `{"timestamps":["last_queried"]}`,
 			wantStatus:  http.StatusBadRequest,
 			wantMessage: `timestamps: "last_queried" <invalid> (`,
+		},
+		{
+			name:        "invalid/unknown column",
+			body:        `{"columns_hidden":["retired"]}`,
+			wantStatus:  http.StatusBadRequest,
+			wantMessage: `columns_hidden: "retired" <invalid> (`,
 		},
 		{
 			name:        "invalid/malformed body",
@@ -281,7 +303,9 @@ func TestAPI_AuthMePreferences__explicitEmpty(t *testing.T) {
 	cookie := loginCookie(t, api, "admin", "admin-password")
 
 	req := authedRequest(
-		http.MethodPut, preferencesPath, `{"hide":[],"view":"grid","timestamps":[]}`, cookie,
+		http.MethodPut, preferencesPath,
+		`{"hide":[],"view":"grid","timestamps":[],"columns_order":["id"],"columns_hidden":[]}`,
+		cookie,
 	)
 	w := serveAuth(api, req)
 	if got, want := w.Code, http.StatusOK; got != want {
@@ -325,6 +349,16 @@ func TestAPI_AuthMePreferences__explicitEmpty(t *testing.T) {
 			}
 			if testErr := test.AssertSlicesEqual(
 				t, me.Preferences.Timestamps, []string{}, "AuthMe.Preferences.Timestamps",
+			); testErr != nil {
+				t.Error(testErr)
+			}
+			if testErr := test.AssertSlicesEqual(
+				t, me.Preferences.ColumnsHidden, []string{}, "AuthMe.Preferences.ColumnsHidden",
+			); testErr != nil {
+				t.Error(testErr)
+			}
+			if testErr := test.AssertSlicesEqual(
+				t, me.Preferences.ColumnsOrder, []string{"id"}, "AuthMe.Preferences.ColumnsOrder",
 			); testErr != nil {
 				t.Error(testErr)
 			}

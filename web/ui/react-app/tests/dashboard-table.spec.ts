@@ -100,6 +100,15 @@ test.describe('Dashboard table view', () => {
 		await page.getByRole('menuitemcheckbox', { name: 'Icon' }).click();
 		await page.keyboard.press('Escape');
 		await expect(iconHeader, 'before reload').toBeHidden();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					JSON.parse(
+						new URL(location.href).searchParams.get('columns') ?? 'null',
+					),
+				),
+			)
+			.toMatchObject({ hidden: ['icon'] });
 
 		await page.reload();
 		await expect(page.getByRole('table')).toBeVisible();
@@ -188,7 +197,7 @@ test.describe('Dashboard table view', () => {
 
 		await expect
 			.poll(() =>
-				page.evaluate(() => localStorage.getItem('tableColumnsOrder')),
+				page.evaluate(() => new URL(location.href).searchParams.get('columns')),
 			)
 			.toBeNull();
 		await page.keyboard.press('Escape');
@@ -201,7 +210,7 @@ test.describe('Dashboard table view', () => {
 			.toEqual(['Icon', 'ID']);
 	});
 
-	test('a stored column order from an older version can be reordered', async ({
+	test('a stored column order from an older version migrates to the URL', async ({
 		page,
 	}) => {
 		await page.evaluate(() =>
@@ -226,11 +235,11 @@ test.describe('Dashboard table view', () => {
 		await page.keyboard.press('Escape');
 		await expect.poll(() => relevantColumns(page)).toEqual(['Icon', 'ID']);
 		const stored = await page.evaluate(() =>
-			localStorage.getItem('tableColumnsOrder')?.split(','),
+			JSON.parse(new URL(location.href).searchParams.get('columns') ?? 'null'),
 		);
-		expect(stored).toContain('actions');
-		expect(stored).not.toContain('retired_column');
-		expect(stored?.filter((id) => id === 'id')).toHaveLength(1);
+		expect(stored.order).toContain('actions');
+		expect(stored.order).not.toContain('retired_column');
+		expect(stored.order.filter((id: string) => id === 'id')).toHaveLength(1);
 		await page.reload();
 		await expect.poll(() => relevantColumns(page)).toEqual(['Icon', 'ID']);
 	});

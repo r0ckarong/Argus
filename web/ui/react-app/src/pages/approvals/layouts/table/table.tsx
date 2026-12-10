@@ -4,11 +4,12 @@ import type { ColumnVisibilityState, Row } from '@tanstack/react-table';
 import { type FC, useCallback, useEffect } from 'react';
 import { useToolbar } from '@/components/approvals/toolbar/toolbar-context';
 import { DataTable, type DataTableFeatures } from '@/components/ui/data-table';
-import { TABLE_COLUMNS_ORDER_STORAGE_KEY } from '@/constants/toolbar';
-import { mergeColumnOrder } from '@/pages/approvals/layouts/table/column-order';
 import {
-	loadColumnVisibility,
-	persistColumnVisibility,
+	TABLE_COLUMNS_HIDDEN_STORAGE_KEY,
+	TABLE_COLUMNS_ORDER_STORAGE_KEY,
+	TABLE_COLUMNS_VISIBLE_STORAGE_KEY_LEGACY,
+} from '@/constants/toolbar';
+import {
 	resetColumnVisibility,
 	setAutoHideColumnVisibility,
 } from '@/pages/approvals/layouts/table/column-visibility';
@@ -66,6 +67,8 @@ export const TableLayout: FC<TableLayoutProps> = ({
 		tableColumnVisibility,
 		tableColumnOrder,
 		setTableColumnOrder,
+		tableColumnLayoutInitialized,
+		setTableColumnLayoutInitialized,
 	} = useToolbar();
 	const getItemId = useCallback((row: ServiceSummary) => row.id, []);
 
@@ -96,7 +99,7 @@ export const TableLayout: FC<TableLayoutProps> = ({
 		[order],
 	);
 
-	// Sets column visibility in the table, and persists to localStorage.
+	// Sets column visibility in the table.
 	// Resets visibility when all columns would be hidden.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: setColumnVisibility stable.
 	const setColumnVisibilityMaster = useCallback(
@@ -113,9 +116,6 @@ export const TableLayout: FC<TableLayoutProps> = ({
 				if (typeof updater !== 'function')
 					setAutoHideColumnVisibility({ data: services, visibility: newValue });
 
-				// Persist hidden columns.
-				persistColumnVisibility(newValue);
-
 				resetColumnVisibility({ data: services, visibility: newValue });
 
 				return newValue;
@@ -124,17 +124,21 @@ export const TableLayout: FC<TableLayoutProps> = ({
 		[services],
 	);
 
-	// Initialise the column visibility, and column order.
+	// Auto-hide empty columns and discard migrated local-storage settings.
 	// Remove the table instance when exiting table view.
 	// biome-ignore lint/correctness/useExhaustiveDependencies: Startup dependency.
 	useEffect(() => {
-		// Column visibility.
-		setTableColumnVisibility(loadColumnVisibility());
-
-		// Column order (columns absent from the stored order keep their defined position).
-		const storedOrder =
-			localStorage.getItem(TABLE_COLUMNS_ORDER_STORAGE_KEY)?.split(',') ?? [];
-		setTableColumnOrder(mergeColumnOrder(storedOrder));
+		if (!tableColumnLayoutInitialized) {
+			setTableColumnVisibility((current) => {
+				const visibility = { ...current };
+				setAutoHideColumnVisibility({ data: services, visibility });
+				return visibility;
+			});
+			setTableColumnLayoutInitialized(true);
+		}
+		localStorage.removeItem(TABLE_COLUMNS_HIDDEN_STORAGE_KEY);
+		localStorage.removeItem(TABLE_COLUMNS_VISIBLE_STORAGE_KEY_LEGACY);
+		localStorage.removeItem(TABLE_COLUMNS_ORDER_STORAGE_KEY);
 
 		return () => setTableInstance(undefined);
 	}, []);

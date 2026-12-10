@@ -51,9 +51,11 @@ func (api *API) httpAuthMePreferencesUpdate(w http.ResponseWriter, r *http.Reque
 		r.Context(),
 		authCtx.User.ID,
 		store.DashboardPreferences{
-			Hide:       request.Hide,
-			View:       request.View,
-			Timestamps: request.Timestamps,
+			Hide:          request.Hide,
+			View:          request.View,
+			Timestamps:    request.Timestamps,
+			ColumnsOrder:  request.ColumnsOrder,
+			ColumnsHidden: request.ColumnsHidden,
 		},
 	)
 	if err != nil {

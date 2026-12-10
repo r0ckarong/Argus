@@ -172,6 +172,10 @@ var migrations = []migration{
 			updated_at DATETIME NOT NULL
 		);`,
 	}},
+	{version: 3, statements: []string{
+		`ALTER TABLE user_preferences ADD COLUMN columns_order TEXT;`,
+		`ALTER TABLE user_preferences ADD COLUMN columns_hidden TEXT;`,
+	}},
 }
 
 // migrate applies the migrations not yet recorded in schema_migrations,

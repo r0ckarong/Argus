@@ -64,6 +64,8 @@ export type DashboardPreferences = {
 	hide?: HideName[];
 	view?: ToolbarViewOption;
 	timestamps?: CardTimestampType[];
+	columns_order?: string[];
+	columns_hidden?: string[];
 };
 
 export type AuthMe = {

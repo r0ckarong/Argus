@@ -618,7 +618,7 @@ func TestMigrate__hotQueriesUseAnIndex(t *testing.T) {
 		},
 		{
 			name:      "user_preferences/load a user's preferences",
-			query:     `SELECT hide, view, timestamps FROM user_preferences WHERE user_id = ?;`,
+			query:     `SELECT hide, view, timestamps, columns_order, columns_hidden FROM user_preferences WHERE user_id = ?;`,
 			args:      []any{"user"},
 			wantIndex: "sqlite_autoindex_user_preferences_1",
 		},

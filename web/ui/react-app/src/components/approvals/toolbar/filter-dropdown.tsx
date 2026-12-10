@@ -31,16 +31,14 @@ import {
 	approvalsToolbarViewOptions,
 	HideValue,
 	type HideValueType,
-	TABLE_COLUMNS_ORDER_STORAGE_KEY,
 	toolbarHideOptions,
 	toolbarTimestampOptions,
 } from '@/constants/toolbar';
 import { getServiceSummaries } from '@/hooks/use-services';
 import {
-	persistColumnVisibility,
 	resetColumnVisibility,
+	setAutoHideColumnVisibility,
 } from '@/pages/approvals/layouts/table/column-visibility';
-import { COLUMN_IDS } from '@/pages/approvals/layouts/table/columns.tsx';
 
 type HideOptionKey = (typeof toolbarHideOptions)[number]['key'];
 
@@ -65,6 +63,8 @@ const FilterDropdown: FC = () => {
 		setTableColumnVisibility,
 		tableColumnOrder,
 		setTableColumnOrder,
+		defaultTableColumnOrder,
+		defaultTableColumnVisibility,
 		visibleServices,
 	} = useToolbar();
 	const currentHideValues = values.hide;
@@ -90,7 +90,6 @@ const FilterDropdown: FC = () => {
 
 		setTableColumnOrder(newOrder);
 		tableInstance?.setColumnOrder(newOrder);
-		localStorage.setItem(TABLE_COLUMNS_ORDER_STORAGE_KEY, newOrder.join(','));
 	};
 
 	// Sortable columns and visibility.
@@ -167,26 +166,30 @@ const FilterDropdown: FC = () => {
 		setHide(defaultHide);
 	}, [defaultHide, setHide]);
 
-	// biome-ignore lint/correctness/useExhaustiveDependencies: queryClient stable.
 	const handleResetColumns = useCallback(() => {
 		const serviceSummaries = getServiceSummaries(queryClient);
 
-		const visibility = {};
+		const visibility = { ...defaultTableColumnVisibility };
+		setAutoHideColumnVisibility({
+			data: serviceSummaries,
+			visibility,
+		});
 		resetColumnVisibility({
 			data: serviceSummaries,
 			visibility: visibility,
 		});
 		setTableColumnVisibility(visibility);
 
-		// Persist column visibility.
-		persistColumnVisibility(visibility);
-
-		// Reset order.
-		setTableColumnOrder([...COLUMN_IDS]);
-
-		// Persist column order.
-		localStorage.setItem(TABLE_COLUMNS_ORDER_STORAGE_KEY, COLUMN_IDS.join(','));
-	}, []);
+		setTableColumnOrder([...defaultTableColumnOrder]);
+		tableInstance?.setColumnOrder([...defaultTableColumnOrder]);
+	}, [
+		defaultTableColumnOrder,
+		defaultTableColumnVisibility,
+		queryClient,
+		setTableColumnOrder,
+		setTableColumnVisibility,
+		tableInstance,
+	]);
 
 	const filterButtonTooltip = 'Filter shown services';
 

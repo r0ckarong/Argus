@@ -492,7 +492,7 @@ func TestStore__faultInjection(t *testing.T) {
 		},
 		{
 			name:    "PreferencesForUser/load fails",
-			pattern: `SELECT hide, view, timestamps`,
+			pattern: `SELECT hide, view, timestamps, columns_order, columns_hidden`,
 			invoke: func(t *testing.T, store *Store) error {
 				_, err := store.PreferencesForUser(t.Context(), "any")
 				return err

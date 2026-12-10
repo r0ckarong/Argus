@@ -1,4 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { DndContext, type DragEndEvent } from '@dnd-kit/core';
+import {
+	arrayMove,
+	SortableContext,
+	useSortable,
+	verticalListSortingStrategy,
+} from '@dnd-kit/sortable';
+import { CSS } from '@dnd-kit/utilities';
+import { GripVertical } from 'lucide-react';
 import { type ReactElement, useEffect } from 'react';
 import { Controller } from 'react-hook-form';
 import { toast } from 'sonner';
@@ -8,6 +17,8 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Label } from '@/components/ui/label';
 import { TextOrLoading } from '@/components/ui/loading-ellipsis';
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
+import { columns } from '@/pages/approvals/layouts/table/columns';
+import { mergeColumnOrder } from '@/pages/approvals/layouts/table/column-order';
 import {
 	approvalsToolbarViewOptions,
 	DEFAULT_CARD_TIMESTAMPS,
@@ -35,6 +46,8 @@ const valuesFor = (preferences?: DashboardPreferences): DefaultsFormValues => ({
 	hide: preferences?.hide ?? hideNamesFromValues(DEFAULT_HIDE_VALUE),
 	timestamps: preferences?.timestamps ?? [...DEFAULT_CARD_TIMESTAMPS],
 	view: preferences?.view ?? DEFAULT_VIEW_VALUE,
+	columns_order: mergeColumnOrder(preferences?.columns_order ?? []),
+	columns_hidden: preferences?.columns_hidden ?? [],
 });
 
 /** Adds value, or drops it if already there. */
@@ -60,6 +73,63 @@ const ToggleRow = ({ id, label, checked, onCheckedChange }: ToggleRowProps) => (
 		</Label>
 	</div>
 );
+
+type SortableColumnProps = {
+	id: string;
+	label: string;
+	visible: boolean;
+	disabled: boolean;
+	onVisibleChange: (visible: boolean) => void;
+};
+
+const SortableColumn = ({
+	id,
+	label,
+	visible,
+	disabled,
+	onVisibleChange,
+}: SortableColumnProps) => {
+	const {
+		attributes,
+		listeners,
+		setNodeRef,
+		transform,
+		transition,
+		isDragging,
+	} = useSortable({ id });
+
+	return (
+		<div
+			className="flex items-center gap-2 rounded-md border p-2"
+			ref={setNodeRef}
+			style={{
+				opacity: isDragging ? 0.4 : 1,
+				transform: CSS.Transform.toString(transform),
+				transition,
+			}}
+		>
+			<Button
+				{...attributes}
+				{...listeners}
+				aria-label={`Reorder ${label}`}
+				className="cursor-grab touch-none"
+				size="icon-sm"
+				variant="ghost"
+			>
+				<GripVertical className="h-4 w-4" />
+			</Button>
+			<Checkbox
+				checked={visible}
+				disabled={disabled}
+				id={`defaults-column-${id}`}
+				onCheckedChange={(checked) => onVisibleChange(checked === true)}
+			/>
+			<Label className="font-normal" htmlFor={`defaults-column-${id}`}>
+				{label}
+			</Label>
+		</div>
+	);
+};
 
 /**
  * The signed-in user's dashboard preferences.
@@ -111,6 +181,19 @@ export const Defaults = (): ReactElement => {
 		'aria-disabled:pointer-events-none aria-disabled:opacity-50';
 	const saveInert = pending || !isDirty;
 	const resetInert = pending || !preferences;
+	const hiddenColumns = form.watch('columns_hidden');
+
+	const onColumnsDragEnd = (event: DragEndEvent) => {
+		const { active, over } = event;
+		if (!over || active.id === over.id) return;
+		const oldIndex = form.getValues('columns_order').indexOf(String(active.id));
+		const newIndex = form.getValues('columns_order').indexOf(String(over.id));
+		form.setValue(
+			'columns_order',
+			arrayMove(form.getValues('columns_order'), oldIndex, newIndex),
+			{ shouldDirty: true },
+		);
+	};
 
 	return (
 		<form
@@ -148,6 +231,61 @@ export const Defaults = (): ReactElement => {
 										/>
 									))}
 								</fieldset>
+							)}
+						/>
+					</section>
+
+					<GroupRule />
+
+					<section className="grid gap-4">
+						<GroupHeading
+							description="Drag columns to set their order, and toggle the checkbox to choose which columns are shown in the table."
+							id="defaults-columns-heading"
+							title="Table columns"
+						/>
+						<Controller
+							control={form.control}
+							name="columns_order"
+							render={({ field }) => (
+								<DndContext onDragEnd={onColumnsDragEnd}>
+									<SortableContext
+										items={field.value}
+										strategy={verticalListSortingStrategy}
+									>
+										<fieldset
+											aria-labelledby="defaults-columns-heading"
+											className="grid gap-2"
+										>
+											{field.value.map((id) => (
+												<SortableColumn
+													id={id}
+													key={id}
+													label={
+														columns.find((column) => column.id === id)?.meta
+															?.label ?? id
+													}
+													onVisibleChange={(visible) => {
+														if (
+															!visible &&
+															hiddenColumns.length >= columns.length - 1
+														)
+															return;
+														form.setValue(
+															'columns_hidden',
+															toggled(hiddenColumns, id, !visible),
+															{ shouldDirty: true },
+														);
+													}}
+													disabled={
+														!hiddenColumns.includes(id) &&
+														hiddenColumns.length >= columns.length - 1
+													}
+													visible={!hiddenColumns.includes(id)}
+												/>
+											))}
+										</fieldset>
+									</SortableContext>
+								</DndContext>
 							)}
 						/>
 					</section>

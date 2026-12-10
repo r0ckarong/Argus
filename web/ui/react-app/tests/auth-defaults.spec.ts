@@ -1,6 +1,8 @@
 import {
 	type APIRequestContext,
 	type BrowserContext,
+	type Locator,
+	type Page,
 	expect,
 	test,
 } from '@playwright/test';
@@ -24,6 +26,28 @@ import { expectServiceLoaded, serviceCard } from './fixtures/dashboard';
  */
 
 const PASSWORD = 'e2e-defaults-password';
+
+const dragColumn = async (page: Page, source: Locator, target: Locator) => {
+	const from = await source.boundingBox();
+	const to = await target.boundingBox();
+	if (!from || !to) throw new Error('Missing column drag handle');
+
+	const directionX = Math.sign(to.x - from.x);
+	const directionY = Math.sign(to.y - from.y);
+	await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+	await page.mouse.down();
+	await page.mouse.move(
+		from.x + from.width / 2 + directionX * 10,
+		from.y + from.height / 2 + directionY * 10,
+		{ steps: 5 },
+	);
+	await page.mouse.move(
+		to.x + to.width / 2 + directionX * 6,
+		to.y + to.height / 2 + directionY * 6,
+		{ steps: 15 },
+	);
+	await page.mouse.up();
+};
 
 test.describe('Dashboard defaults', () => {
 	let adminAPI: APIRequestContext;
@@ -115,6 +139,60 @@ test.describe('Dashboard defaults', () => {
 		await expect(page.getByRole('table')).toHaveCount(0);
 	});
 
+	test('table column defaults apply, and URL overrides survive reloads', async ({
+		browser,
+	}) => {
+		const username = await createUser('table-columns');
+		const page = await (await sessionFor(browser, username)).newPage();
+		await page.goto('/account/defaults');
+
+		await page.getByRole('checkbox', { name: 'Icon' }).click();
+		await dragColumn(
+			page,
+			page.getByRole('button', { name: 'Reorder ID' }),
+			page.getByRole('button', { name: 'Reorder Icon' }),
+		);
+		await page.getByRole('radio', { name: 'Table' }).click();
+		await page.getByRole('button', { name: 'Save changes' }).click();
+		await expect(page.getByText('Dashboard defaults saved')).toBeVisible();
+
+		await page.goto('/approvals');
+		await expect(page.getByRole('columnheader', { name: 'ID' })).toBeVisible();
+		await expect(page.getByRole('columnheader', { name: 'Icon' })).toBeHidden();
+		expect(new URL(page.url()).searchParams.get('columns')).toBeNull();
+
+		await page.getByRole('button', { name: 'Filter shown services' }).click();
+		await page.getByRole('menuitemcheckbox', { name: 'Icon' }).click();
+		await page.keyboard.press('Escape');
+		await expect(
+			page.getByRole('columnheader', { name: 'Icon' }),
+		).toBeVisible();
+		await expect
+			.poll(async () =>
+				(await page.getByRole('columnheader').allTextContents())
+					.map((name) => name.trim())
+					.filter((name) => ['ID', 'Icon'].includes(name)),
+			)
+			.toEqual(['ID', 'Icon']);
+		await expect
+			.poll(() => new URL(page.url()).searchParams.get('columns'))
+			.not.toBeNull();
+
+		await page.reload();
+		await expect(
+			page.getByRole('columnheader', { name: 'Icon' }),
+		).toBeVisible();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					JSON.parse(
+						new URL(location.href).searchParams.get('columns') ?? 'null',
+					),
+				),
+			)
+			.toMatchObject({ hidden: [] });
+	});
+
 	test('the toolbar Reset returns to the saved filters', async ({
 		browser,
 	}) => {
@@ -152,6 +230,9 @@ test.describe('Dashboard defaults', () => {
 		).toBeVisible();
 		await expect(page.getByRole('group', { name: 'Filters' })).toBeVisible();
 		await expect(page.getByRole('group', { name: 'Timestamps' })).toBeVisible();
+		await expect(
+			page.getByRole('group', { name: 'Table columns' }),
+		).toBeVisible();
 	});
 
 	test('a saved timestamp choice applies to the cards', async ({ browser }) => {

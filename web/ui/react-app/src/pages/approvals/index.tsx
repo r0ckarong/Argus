@@ -1,5 +1,12 @@
 import type { ColumnVisibilityState, Table } from '@tanstack/react-table';
-import { type ReactElement, useCallback, useMemo, useState } from 'react';
+import {
+	type ReactElement,
+	useCallback,
+	useEffect,
+	useMemo,
+	useRef,
+	useState,
+} from 'react';
 import { useSearchParams } from 'react-router';
 import { toast } from 'sonner';
 import { ApprovalsToolbar } from '@/components/approvals';
@@ -18,12 +25,21 @@ import {
 	isToolbarViewOption,
 	sortHideValues,
 	type ToolbarViewOption,
+	TABLE_COLUMNS_HIDDEN_STORAGE_KEY,
+	TABLE_COLUMNS_ORDER_STORAGE_KEY,
 	URL_PARAMS,
 } from '@/constants/toolbar';
 import { useAuth } from '@/contexts/auth';
 import { useServices } from '@/hooks/use-services';
 import { useSortableServices } from '@/hooks/use-sortable-services';
 import { GridLayout } from '@/pages/approvals/layouts/grid';
+import {
+	columnLayoutParam,
+	mergeColumnOrder,
+	parseColumnLayout,
+	visibilityFromHiddenColumns,
+} from '@/pages/approvals/layouts/table/column-order';
+import { COLUMN_IDS } from '@/pages/approvals/layouts/table/columns';
 import { TableLayout } from '@/pages/approvals/layouts/table/table';
 import type { TagsTriType } from '@/types/util';
 import type { ServiceSummary } from '@/utils/api/types/config/summary';
@@ -42,6 +58,8 @@ type DisplayDefaults = {
 	hide: HideValueType[];
 	timestamps: CardTimestampType[];
 	view: ToolbarViewOption;
+	columnsOrder: string[];
+	columnsHidden: string[];
 };
 
 /**
@@ -57,6 +75,8 @@ export const Approvals = (): ReactElement => {
 		const savedView = preferences?.view ?? null;
 
 		return {
+			columnsHidden: preferences?.columns_hidden ?? [],
+			columnsOrder: mergeColumnOrder(preferences?.columns_order ?? []),
 			hide: sortHideValues(
 				preferences?.hide
 					? hideValuesFromNames(preferences.hide)
@@ -171,6 +191,22 @@ export const Approvals = (): ReactElement => {
 		[setSearchParams],
 	);
 
+	useEffect(() => {
+		const value = searchParams.get(URL_PARAMS.COLUMNS);
+		if (!value) return;
+		try {
+			if (parseColumnLayout(value)) return;
+		} catch (error) {
+			toast.error('Failed to parse table columns from URL', {
+				description: `Error: ${error instanceof Error ? error.message : String(error)}`,
+			});
+			return;
+		}
+		toast.error('Failed to parse table columns from URL', {
+			description: 'The columns parameter does not contain a valid layout.',
+		});
+	}, [searchParams]);
+
 	const setValue = useCallback(
 		(
 			key: (typeof URL_PARAMS)[keyof typeof URL_PARAMS],
@@ -252,10 +288,83 @@ export const Approvals = (): ReactElement => {
 	>(undefined);
 
 	// Column order for the 'table' view.
-	const [tableColumnOrder, setTableColumnOrder] = useState<string[]>([]);
+	const [tableColumnOrder, setTableColumnOrder] = useState<string[]>(() => {
+		try {
+			const fromURL = parseColumnLayout(searchParams.get(URL_PARAMS.COLUMNS));
+			if (fromURL) return fromURL.order;
+		} catch {
+			// The invalid URL is reported by the effect below.
+		}
+		return mergeColumnOrder(
+			preferences?.columns_order ??
+				localStorage.getItem(TABLE_COLUMNS_ORDER_STORAGE_KEY)?.split(',') ??
+				[],
+		);
+	});
 	// Column visibility for the 'table' view.
 	const [tableColumnVisibility, setTableColumnVisibility] =
-		useState<ColumnVisibilityState>({});
+		useState<ColumnVisibilityState>(() => {
+			try {
+				const fromURL = parseColumnLayout(searchParams.get(URL_PARAMS.COLUMNS));
+				if (fromURL) return visibilityFromHiddenColumns(fromURL.hidden);
+			} catch {
+				// The invalid URL is reported by the effect below.
+			}
+			return visibilityFromHiddenColumns(
+				preferences?.columns_hidden ??
+					localStorage
+						.getItem(TABLE_COLUMNS_HIDDEN_STORAGE_KEY)
+						?.split(',')
+						.filter(Boolean) ??
+					[],
+			);
+		});
+	const [tableColumnLayoutInitialized, setTableColumnLayoutInitialized] =
+		useState(false);
+	const lastColumnsParam = useRef(searchParams.get(URL_PARAMS.COLUMNS));
+	const skipColumnsParamWrite = useRef(false);
+
+	useEffect(() => {
+		const value = searchParams.get(URL_PARAMS.COLUMNS);
+		if (value === lastColumnsParam.current) return;
+		lastColumnsParam.current = value;
+		skipColumnsParamWrite.current = true;
+
+		let layout: ReturnType<typeof parseColumnLayout> = null;
+		try {
+			layout = parseColumnLayout(value);
+		} catch {
+			layout = null;
+		}
+		setTableColumnOrder(layout?.order ?? defaults.columnsOrder);
+		setTableColumnVisibility(
+			visibilityFromHiddenColumns(layout?.hidden ?? defaults.columnsHidden),
+		);
+	}, [defaults.columnsHidden, defaults.columnsOrder, searchParams]);
+
+	useEffect(() => {
+		if (skipColumnsParamWrite.current) {
+			skipColumnsParamWrite.current = false;
+			return;
+		}
+		const hidden = COLUMN_IDS.filter(
+			(id) => tableColumnVisibility[id] === false,
+		);
+		const param = columnLayoutParam(
+			{ order: tableColumnOrder, hidden },
+			{ order: defaults.columnsOrder, hidden: defaults.columnsHidden },
+		);
+		if ((searchParams.get(URL_PARAMS.COLUMNS) ?? '') === (param ?? '')) return;
+		lastColumnsParam.current = param;
+		updateURLParam(URL_PARAMS.COLUMNS, param ?? '', '');
+	}, [
+		defaults.columnsHidden,
+		defaults.columnsOrder,
+		searchParams,
+		tableColumnOrder,
+		tableColumnVisibility,
+		updateURLParam,
+	]);
 
 	// Timestamps shown at the bottom of the service card..
 	const [cardTimestamps, setCardTimestamps] = useState<CardTimestampType[]>(
@@ -282,6 +391,12 @@ export const Approvals = (): ReactElement => {
 				setSearch,
 				setTableColumnOrder,
 				setTableColumnVisibility,
+				defaultTableColumnOrder: defaults.columnsOrder,
+				defaultTableColumnVisibility: visibilityFromHiddenColumns(
+					defaults.columnsHidden,
+				),
+				tableColumnLayoutInitialized,
+				setTableColumnLayoutInitialized,
 				setTableInstance,
 				setTags,
 				setView,

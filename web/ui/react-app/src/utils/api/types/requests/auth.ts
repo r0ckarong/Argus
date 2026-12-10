@@ -86,4 +86,6 @@ export type PreferencesUpdateRequest = {
 	hide?: HideName[];
 	view?: ToolbarViewOption;
 	timestamps?: CardTimestampType[];
+	columns_order?: string[];
+	columns_hidden?: string[];
 };

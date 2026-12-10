@@ -121,6 +121,7 @@ export const DEFAULT_CARD_TIMESTAMPS: CardTimestampType[] = [
 /* Query params for the toolbar. */
 export const URL_PARAMS = {
 	EDIT_MODE: 'editMode',
+	COLUMNS: 'columns',
 	HIDE: 'hide',
 	SEARCH: 'search',
 	TAGS_EXCLUDE: 'tags_exclude',
@@ -128,7 +129,7 @@ export const URL_PARAMS = {
 	VIEW: 'view',
 } as const;
 
-/* Storage key for the hidden table columns. */
+/* Legacy storage keys read once when migrating existing table layouts to URLs. */
 export const TABLE_COLUMNS_HIDDEN_STORAGE_KEY = 'tableColumnsHidden';
 /**
  * Storage key of the superseded 'visible table columns' format.
@@ -136,7 +137,7 @@ export const TABLE_COLUMNS_HIDDEN_STORAGE_KEY = 'tableColumnsHidden';
  * release start visible instead of hidden. Removed on load.
  */
 export const TABLE_COLUMNS_VISIBLE_STORAGE_KEY_LEGACY = 'tableColumnsVisible';
-/* Storage key for the order of table columns. */
+/* Legacy storage key for the order of table columns. */
 export const TABLE_COLUMNS_ORDER_STORAGE_KEY = 'tableColumnsOrder';
 /* Storage key for the timestamps shown under each service on a card. */
 export const CARD_TIMESTAMPS_STORAGE_KEY = 'cardTimestamps';

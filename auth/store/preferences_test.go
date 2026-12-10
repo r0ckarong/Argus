@@ -48,6 +48,10 @@ func TestStore_Preferences__roundTrip(t *testing.T) {
 		Hide:       []string{HideInactive, HideUpToDate, HideInactive},
 		View:       ViewTable,
 		Timestamps: []string{TimestampQueried, TimestampDeployed},
+		ColumnsOrder: []string{
+			"actions", "id", "icon",
+		},
+		ColumnsHidden: []string{"state", "icon"},
 	}
 	stored, err := store.SetPreferences(t.Context(), user.ID, prefs)
 	if err != nil {
@@ -94,6 +98,16 @@ func TestStore_Preferences__roundTrip(t *testing.T) {
 			"first: DashboardPreferences.View mismatch\ngot:  %q\nwant: %q",
 			got.View, ViewTable,
 		)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, got.ColumnsOrder, []string{"actions", "id", "icon"}, "DashboardPreferences.ColumnsOrder",
+	); testErr != nil {
+		t.Errorf("first: %v", testErr)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, got.ColumnsHidden, []string{"icon", "state"}, "DashboardPreferences.ColumnsHidden",
+	); testErr != nil {
+		t.Errorf("first: %v", testErr)
 	}
 
 	_, err = store.SetPreferences(t.Context(), user.ID, DashboardPreferences{
@@ -212,6 +226,63 @@ func TestStore_Preferences__nilFieldsInherit(t *testing.T) {
 	}
 }
 
+func TestStore_Preferences__migrationPreservesExistingValues(t *testing.T) {
+	db := test.MemoryDB(t)
+	store := &Store{db: db}
+	if _, err := db.Exec(`
+		CREATE TABLE schema_migrations (
+			version INTEGER NOT NULL PRIMARY KEY,
+			applied_at DATETIME NOT NULL
+		);`); err != nil {
+		t.Fatalf("create schema migrations: %v", err)
+	}
+	for _, migration := range migrations[:2] {
+		if err := store.applyMigration(t.Context(), migration); err != nil {
+			t.Fatalf("apply migration %d: %v", migration.version, err)
+		}
+	}
+	_, err := db.Exec(`
+		INSERT INTO user_preferences (user_id, hide, view, timestamps, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?);`,
+		"legacy", HideSkipped, ViewTable, TimestampFound,
+		timeNow().Format(TimeFormat), timeNow().Format(TimeFormat),
+	)
+	if err != nil {
+		t.Fatalf("insert legacy preferences: %v", err)
+	}
+
+	store, err = New(t.Context(), db)
+	if err != nil {
+		t.Fatalf("migrate store: %v", err)
+	}
+	got, err := store.PreferencesForUser(t.Context(), "legacy")
+	if err != nil {
+		t.Fatalf("load migrated preferences: %v", err)
+	}
+	if got == nil {
+		t.Fatal("migrated preferences mismatch\ngot: nil\nwant: present")
+	}
+	if got.View != ViewTable {
+		t.Errorf("View mismatch\ngot: %q\nwant: %q", got.View, ViewTable)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, got.Hide, []string{HideSkipped}, "DashboardPreferences.Hide",
+	); testErr != nil {
+		t.Error(testErr)
+	}
+	if testErr := test.AssertSlicesEqual(
+		t, got.Timestamps, []string{TimestampFound}, "DashboardPreferences.Timestamps",
+	); testErr != nil {
+		t.Error(testErr)
+	}
+	if got.ColumnsOrder != nil || got.ColumnsHidden != nil {
+		t.Errorf(
+			"new column preferences mismatch\ngot: %q, %q\nwant: nil, nil",
+			got.ColumnsOrder, got.ColumnsHidden,
+		)
+	}
+}
+
 func TestStore_Preferences__deletedWithTheirUser(t *testing.T) {
 	store := testStore(t)
 	target := mustCreateUser(t, store, "target", "")
@@ -270,6 +341,8 @@ func TestDashboardPreferences_CheckValues(t *testing.T) {
 				Timestamps: []string{
 					TimestampDeployed, TimestampFound, TimestampQueried,
 				},
+				ColumnsOrder:  []string{"id", "icon"},
+				ColumnsHidden: []string{"icon"},
 			},
 			errRegex: `^$`,
 		},
@@ -301,6 +374,27 @@ func TestDashboardPreferences_CheckValues(t *testing.T) {
 			errRegex: test.TrimYAML(`
 				^invalid preference value:
 				  timestamps: "last_queried" <invalid> \(.*$`),
+		},
+		{
+			name: "invalid/unknown column",
+			prefs: DashboardPreferences{
+				ColumnsHidden: []string{"retired"},
+			},
+			errRegex: `^invalid preference value:\n  columns_hidden: "retired" <invalid> \(.*$`,
+		},
+		{
+			name: "invalid/empty column order",
+			prefs: DashboardPreferences{
+				ColumnsOrder: []string{},
+			},
+			errRegex: `^invalid preference value:\n  columns_order: at least one table column is required$`,
+		},
+		{
+			name: "invalid/all columns hidden",
+			prefs: DashboardPreferences{
+				ColumnsHidden: append([]string(nil), columnNames...),
+			},
+			errRegex: `^invalid preference value:\n  columns_hidden: at least one table column must remain visible$`,
 		},
 		{
 			name: "invalid/every field reported",

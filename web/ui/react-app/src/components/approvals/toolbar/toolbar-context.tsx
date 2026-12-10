@@ -47,8 +47,15 @@ export type ToolbarContextValue = {
 	tableColumnOrder: string[];
 	/* Sets the order of columns in the table */
 	setTableColumnOrder: Dispatch<SetStateAction<string[]>>;
+	/* User or built-in default order of columns in the table */
+	defaultTableColumnOrder: string[];
 	/* Visible columns in the table */
 	tableColumnVisibility: ColumnVisibilityState;
+	/* User or built-in default visibility of table columns */
+	defaultTableColumnVisibility: ColumnVisibilityState;
+	/* Whether initial automatic empty-column hiding has run */
+	tableColumnLayoutInitialized: boolean;
+	setTableColumnLayoutInitialized: (initialized: boolean) => void;
 	/* Sets the visibility of a column in the table */
 	setTableColumnVisibility: Dispatch<SetStateAction<ColumnVisibilityState>>;
 

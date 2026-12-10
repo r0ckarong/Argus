@@ -52,15 +52,21 @@ var (
 	hideNames      = []string{HideUpToDate, HideUpdatable, HideSkipped, HideInactive}
 	viewNames      = []string{ViewGrid, ViewTable}
 	timestampNames = []string{TimestampDeployed, TimestampFound, TimestampQueried}
+	columnNames    = []string{
+		"icon", "id", "name", "deployed_version", "deployed_version_timestamp",
+		"latest_version", "latest_version_timestamp", "last_queried", "state", "actions",
+	}
 )
 
 // DashboardPreferences are a user's saved dashboard preferences.
-// A zero field inherits the built-in default; an empty (non-nil) slice is an
-// explicit "none".
+// A zero field inherits the built-in default; an empty (non-nil) list is an
+// explicit empty preference, except that column order must contain at least one ID.
 type DashboardPreferences struct {
-	Hide       []string `json:"hide,omitzero"`
-	View       string   `json:"view,omitzero"`
-	Timestamps []string `json:"timestamps,omitzero"`
+	Hide          []string `json:"hide,omitzero"`
+	View          string   `json:"view,omitzero"`
+	Timestamps    []string `json:"timestamps,omitzero"`
+	ColumnsOrder  []string `json:"columns_order,omitzero"`
+	ColumnsHidden []string `json:"columns_hidden,omitzero"`
 }
 
 // CheckValues validates the fields of the receiver,
@@ -75,6 +81,7 @@ func (p DashboardPreferences) CheckValues() error {
 	}{
 		{key: "hide", values: p.Hide, valid: hideNames},
 		{key: "timestamps", values: p.Timestamps, valid: timestampNames},
+		{key: "columns_hidden", values: p.ColumnsHidden, valid: columnNames},
 	} {
 		var invalid []string
 		for _, value := range field.values {
@@ -90,6 +97,35 @@ func (p DashboardPreferences) CheckValues() error {
 			Values:  invalid,
 			Allowed: field.valid,
 		})
+	}
+
+	if p.ColumnsOrder != nil {
+		if len(p.ColumnsOrder) == 0 {
+			errs = append(errs, errors.New(
+				"columns_order: at least one table column is required",
+			))
+		}
+		seen := make(map[string]bool, len(p.ColumnsOrder))
+		var invalid []string
+		for _, value := range p.ColumnsOrder {
+			if !slices.Contains(columnNames, value) || seen[value] {
+				invalid = append(invalid, value)
+			}
+			seen[value] = true
+		}
+		if len(invalid) > 0 {
+			errs = append(errs, polymorphic.ErrInvalidValues{
+				Key:     "columns_order",
+				Values:  invalid,
+				Allowed: columnNames,
+			})
+		}
+	}
+	if p.ColumnsHidden != nil &&
+		len(canonical(p.ColumnsHidden, columnNames)) == len(columnNames) {
+		errs = append(errs, errors.New(
+			"columns_hidden: at least one table column must remain visible",
+		))
 	}
 
 	if p.View != "" && !slices.Contains(viewNames, p.View) {
@@ -111,7 +147,8 @@ func (p DashboardPreferences) CheckValues() error {
 
 // IsZero reports whether no preferences are set (overridden).
 func (p DashboardPreferences) IsZero() bool {
-	return p.Hide == nil && p.View == "" && p.Timestamps == nil
+	return p.Hide == nil && p.View == "" && p.Timestamps == nil &&
+		p.ColumnsOrder == nil && p.ColumnsHidden == nil
 }
 
 // PreferencesForUser returns userID's saved preferences,
@@ -120,13 +157,13 @@ func (s *Store) PreferencesForUser(
 	ctx context.Context,
 	userID string,
 ) (*DashboardPreferences, error) {
-	var hide, view, timestamps sql.NullString
+	var hide, view, timestamps, columnsOrder, columnsHidden sql.NullString
 	if err := s.db.QueryRowContext(ctx, `
-		SELECT hide, view, timestamps
+		SELECT hide, view, timestamps, columns_order, columns_hidden
 		FROM user_preferences
 		WHERE user_id = ?;`,
 		userID,
-	).Scan(&hide, &view, &timestamps); err != nil {
+	).Scan(&hide, &view, &timestamps, &columnsOrder, &columnsHidden); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, nil //nolint:nilnil
 		}
@@ -134,9 +171,11 @@ func (s *Store) PreferencesForUser(
 	}
 
 	return &DashboardPreferences{
-		Hide:       canonical(decodeNames(hide), hideNames),
-		View:       knownView(view.String),
-		Timestamps: canonical(decodeNames(timestamps), timestampNames),
+		Hide:          canonical(decodeNames(hide), hideNames),
+		View:          knownView(view.String),
+		Timestamps:    canonical(decodeNames(timestamps), timestampNames),
+		ColumnsOrder:  decodeNames(columnsOrder),
+		ColumnsHidden: canonical(decodeNames(columnsHidden), columnNames),
 	}, nil
 }
 
@@ -167,6 +206,7 @@ func (s *Store) SetPreferences(
 
 	hide := canonical(prefs.Hide, hideNames)
 	timestamps := canonical(prefs.Timestamps, timestampNames)
+	columnsHidden := canonical(prefs.ColumnsHidden, columnNames)
 
 	now := timeNow().Format(TimeFormat)
 	if _, err := s.db.ExecContext(ctx, `
@@ -175,19 +215,25 @@ func (s *Store) SetPreferences(
 			hide,
 			view,
 			timestamps,
+			columns_order,
+			columns_hidden,
 			created_at,
 			updated_at
 		)
-		VALUES (?, ?, ?, ?, ?, ?)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(user_id) DO UPDATE SET
 			hide       = excluded.hide,
 			view       = excluded.view,
 			timestamps = excluded.timestamps,
+			columns_order = excluded.columns_order,
+			columns_hidden = excluded.columns_hidden,
 			updated_at = excluded.updated_at;`,
 		userID,
 		encodeNames(hide),
 		sql.NullString{String: prefs.View, Valid: prefs.View != ""},
 		encodeNames(timestamps),
+		encodeNames(prefs.ColumnsOrder),
+		encodeNames(columnsHidden),
 		now,
 		now,
 	); err != nil {
@@ -195,9 +241,11 @@ func (s *Store) SetPreferences(
 	}
 
 	return &DashboardPreferences{
-		Hide:       hide,
-		View:       prefs.View,
-		Timestamps: timestamps,
+		Hide:          hide,
+		View:          prefs.View,
+		Timestamps:    timestamps,
+		ColumnsOrder:  prefs.ColumnsOrder,
+		ColumnsHidden: columnsHidden,
 	}, nil
 }
 
